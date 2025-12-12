@@ -48,37 +48,50 @@ This will install:
 - Gradio for web UI
 - Other ML and data processing libraries
 
-### Step 3: Train the Model
+### Step 3: Train the Models
 
-Train the BERT model on the spam detection dataset:
+Train both BERT and RoBERTa models on the spam detection dataset for comparison:
 
+**Train BERT model:**
 ```bash
 python train-bert.py
 ```
 
-**What this does:**
-- Loads and preprocesses the `spam.csv` dataset
-- Fine-tunes BERT-base-uncased with class weights to handle imbalanced data
-- Saves the trained model to `./training_result/bert_spam_clsweights/`
-- Generates a confusion matrix saved as `training_confusion_matrix.png`
-- Displays training metrics and classification report
+**Train RoBERTa model:**
+```bash
+python train-roberta.py
+```
 
-**Training time:** Approximately 10-30 minutes depending on your hardware (GPU recommended).
+**What these scripts do:**
+- Load and preprocess the `spam.csv` dataset
+- Fine-tune BERT-base-uncased and RoBERTa-base with class weights to handle imbalanced data
+- Save trained models to:
+  - `./training_result/bert_spam_clsweights/` (BERT)
+  - `./training_result/roberta_spam_clsweights/` (RoBERTa)
+- Generate confusion matrices:
+  - `training_confusion_matrix.png` (BERT)
+  - `training_confusion_matrix_roberta.png` (RoBERTa)
+- Display training metrics and classification reports
 
-**Note:** The script will automatically download the pre-trained BERT model from Hugging Face on first run.
+**Training time:** Approximately 20-60 minutes total (10-30 minutes per model) depending on your hardware (GPU recommended).
+
+**Note:** The scripts will automatically download the pre-trained models from Hugging Face on first run.
 
 ### Step 4: Compare Model Performance
 
-Evaluate and compare the performance of pre-trained and fine-tuned BERT models:
+Evaluate and compare the performance of BERT and RoBERTa models:
 
 ```bash
 python evaluate_models.py
 ```
 
 **What this does:**
-- Evaluates both pre-trained and fine-tuned BERT models on the test dataset
-- Compares Accuracy and F1 Score metrics
-- Displays performance improvement statistics
+- Evaluates both fine-tuned BERT and RoBERTa models on the test dataset
+- Compares multiple metrics: Accuracy, Precision, Recall, and F1 Score
+- Displays detailed comparison table showing performance differences
+- Identifies the best performing model based on F1 Score
+
+**Note:** Make sure you have trained both models (Step 3) before running this script.
 
 **Optional:** Run custom test sample comparison:
 
@@ -112,8 +125,9 @@ python gradio_app.py
 
 ```
 LM-Homework/
-├── train-bert.py              # Model training script
-├── evaluate_models.py          # Model performance evaluation
+├── train-bert.py              # BERT model training script
+├── train-roberta.py            # RoBERTa model training script
+├── evaluate_models.py          # Model performance comparison (BERT vs RoBERTa)
 ├── custom_test_comparison.py   # Custom test sample comparison
 ├── gradio_app.py              # Web UI application
 ├── spam.csv                    # Dataset (spam detection dataset)
@@ -126,8 +140,10 @@ LM-Homework/
 
 After running the scripts, the following files will be generated:
 
-- `training_result/` - Directory containing trained model checkpoints
-- `training_confusion_matrix.png` - Confusion matrix from training evaluation
+- `training_result/bert_spam_clsweights/` - Directory containing BERT model checkpoints
+- `training_result/roberta_spam_clsweights/` - Directory containing RoBERTa model checkpoints
+- `training_confusion_matrix.png` - BERT confusion matrix from training evaluation
+- `training_confusion_matrix_roberta.png` - RoBERTa confusion matrix from training evaluation
 - `custom_test_comparison.csv` - Custom test results (if run)
 - `custom_test_comparison.png` - Custom test visualizations (if run)
 
@@ -136,7 +152,11 @@ After running the scripts, the following files will be generated:
 ### Training
 ```bash
 source venv/bin/activate
+# Train BERT
 python train-bert.py
+
+# Train RoBERTa
+python train-roberta.py
 ```
 
 ### Evaluation
@@ -152,12 +172,17 @@ python gradio_app.py
 
 ## Model Information
 
-- **Base Model:** bert-base-uncased
+### Models Compared
+- **BERT:** bert-base-uncased
+- **RoBERTa:** roberta-base
+
+### Training Configuration
 - **Task:** Binary text classification (Spam/Ham)
 - **Training Epochs:** 3
 - **Learning Rate:** 2e-5
 - **Batch Size:** 16
 - **Class Weights:** Balanced (to handle imbalanced dataset)
+- **Evaluation Metric:** F1 Score (used for model selection)
 
 ## Troubleshooting
 

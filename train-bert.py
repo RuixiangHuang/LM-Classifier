@@ -183,6 +183,34 @@ def compute_metrics(eval_pred):
     }
 
 print("\n" + "="*60)
+print("Evaluating Pre-trained Model (Before Fine-tuning)")
+print("="*60)
+
+# Create a temporary trainer to evaluate pre-trained model
+temp_trainer = WeightedTrainer(
+    model=model,
+    args=training_args,
+    train_dataset=train_ds,
+    eval_dataset=test_ds,
+    tokenizer=tokenizer,
+    data_collator=data_collator,
+    compute_metrics=compute_metrics,
+)
+
+# Evaluate pre-trained model before fine-tuning
+pretrained_metrics = temp_trainer.evaluate()
+pretrained_results = {
+    "accuracy": pretrained_metrics.get("eval_accuracy", 0),
+    "precision": pretrained_metrics.get("eval_precision", 0),
+    "recall": pretrained_metrics.get("eval_recall", 0),
+    "f1": pretrained_metrics.get("eval_f1", 0)
+}
+print("Pre-trained Model Metrics:")
+for key, value in pretrained_results.items():
+    if isinstance(value, float):
+        print(f"  {key}: {value:.4f}")
+
+print("\n" + "="*60)
 print("Starting Training")
 print("="*60)
 
@@ -230,3 +258,105 @@ plt.close()
 # Classification Report
 print("\nClassification Report:")
 print(classification_report(y_true, y_pred, target_names=["ham", "spam"]))
+
+# ============================================================================
+# Training Before/After Comparison
+# ============================================================================
+
+print("\n" + "="*60)
+print("Generating Training Before/After Comparison")
+print("="*60)
+
+# Get fine-tuned model metrics
+fine_tuned_results = {
+    "accuracy": metrics.get("eval_accuracy", 0),
+    "precision": metrics.get("eval_precision", 0),
+    "recall": metrics.get("eval_recall", 0),
+    "f1": metrics.get("eval_f1", 0)
+}
+
+# Create comparison chart
+fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+fig.suptitle('BERT Training Performance: Before vs After Fine-tuning', fontsize=16, fontweight='bold')
+
+# Bar chart comparison
+ax1 = axes[0]
+metrics_names = ['Accuracy', 'Precision', 'Recall', 'F1 Score']
+pretrained_vals = [pretrained_results['accuracy'], pretrained_results['precision'],
+                   pretrained_results['recall'], pretrained_results['f1']]
+fine_tuned_vals = [fine_tuned_results['accuracy'], fine_tuned_results['precision'],
+                   fine_tuned_results['recall'], fine_tuned_results['f1']]
+
+x = np.arange(len(metrics_names))
+width = 0.35
+
+bars1 = ax1.bar(x - width/2, pretrained_vals, width, label='Pre-trained', 
+                color='#95A5A6', alpha=0.8, edgecolor='black', linewidth=1.5)
+bars2 = ax1.bar(x + width/2, fine_tuned_vals, width, label='Fine-tuned', 
+                color='#3498DB', alpha=0.8, edgecolor='black', linewidth=1.5)
+
+# Add value labels
+for bars in [bars1, bars2]:
+    for bar in bars:
+        height = bar.get_height()
+        ax1.text(bar.get_x() + bar.get_width()/2., height,
+                f'{height:.3f}',
+                ha='center', va='bottom', fontsize=9, fontweight='bold')
+
+ax1.set_xlabel('Metrics', fontsize=12, fontweight='bold')
+ax1.set_ylabel('Score', fontsize=12, fontweight='bold')
+ax1.set_title('Performance Metrics: Before vs After Training', fontsize=14, fontweight='bold')
+ax1.set_xticks(x)
+ax1.set_xticklabels(metrics_names)
+ax1.legend(fontsize=11, loc='upper left')
+ax1.grid(axis='y', alpha=0.3, linestyle='--')
+ax1.set_ylim([0, 1.1])
+
+# Improvement percentage chart
+ax2 = axes[1]
+improvements = []
+improvement_labels = []  # Store labels for display
+for i, metric in enumerate(['accuracy', 'precision', 'recall', 'f1']):
+    if pretrained_results[metric] > 0:
+        # Calculate percentage improvement when pretrained > 0
+        improvement = ((fine_tuned_results[metric] - pretrained_results[metric]) / pretrained_results[metric]) * 100
+        improvements.append(improvement)
+        improvement_labels.append(f'{improvement:+.2f}%')
+    else:
+        # When pretrained = 0, show absolute improvement as percentage of max (1.0)
+        absolute_improvement = fine_tuned_results[metric] - pretrained_results[metric]
+        improvement = absolute_improvement * 100  # Convert to percentage of max score
+        improvements.append(improvement)
+        improvement_labels.append(f'+{improvement:.2f}%' if improvement > 0 else f'{improvement:.2f}%')
+
+colors = ['#2ECC71' if x > 0 else '#E74C3C' for x in improvements]
+bars = ax2.bar(metrics_names, improvements, color=colors, alpha=0.8, edgecolor='black', linewidth=1.5)
+
+# Add value labels
+for bar, val, label in zip(bars, improvements, improvement_labels):
+    height = bar.get_height()
+    ax2.text(bar.get_x() + bar.get_width()/2., height,
+            label,
+            ha='center', va='bottom' if val > 0 else 'top', 
+            fontsize=10, fontweight='bold')
+
+ax2.axhline(y=0, color='black', linestyle='-', linewidth=0.8)
+ax2.set_xlabel('Metrics', fontsize=12, fontweight='bold')
+ax2.set_ylabel('Improvement (%)', fontsize=12, fontweight='bold')
+ax2.set_title('Performance Improvement After Fine-tuning', fontsize=14, fontweight='bold')
+ax2.grid(axis='y', alpha=0.3, linestyle='--')
+
+plt.tight_layout()
+plt.savefig('bert_training_comparison.png', dpi=300, bbox_inches='tight')
+print("Training comparison chart saved to: bert_training_comparison.png")
+plt.close()
+
+print("\nTraining Performance Improvement Summary:")
+for i, metric in enumerate(['accuracy', 'precision', 'recall', 'f1']):
+    if pretrained_results[metric] > 0:
+        improvement = ((fine_tuned_results[metric] - pretrained_results[metric]) / pretrained_results[metric]) * 100
+        print(f"  {metric.capitalize()}: {improvement:+.2f}% improvement (relative)")
+    else:
+        absolute_improvement = fine_tuned_results[metric] - pretrained_results[metric]
+        improvement = absolute_improvement * 100
+        print(f"  {metric.capitalize()}: +{improvement:.2f}% improvement (absolute, from {pretrained_results[metric]:.4f} to {fine_tuned_results[metric]:.4f})")

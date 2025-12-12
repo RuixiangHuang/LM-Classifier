@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Gradio UI for Spam Detection
-Supports selection between pre-trained and fine-tuned BERT models
+Supports selection between BERT and RoBERTa models
 """
 
 import os
@@ -19,107 +19,168 @@ else:
     print("CUDA not available, using CPU")
     print(f"Using device: {device}")
 
-PRETRAINED_MODEL = "bert-base-uncased"
-TRAINED_MODEL_PATH = "./training_result/bert_spam_clsweights/checkpoint-837"
+# Model paths
+BERT_MODEL_PATH = "./training_result/bert_spam_clsweights/checkpoint-837"
+ROBERTA_MODEL_PATH = "./training_result/roberta_spam_clsweights"
 
-pretrained_model = None
-trained_model = None
-tokenizer = None
+# Global model variables
+bert_model = None
+roberta_model = None
+bert_tokenizer = None
+roberta_tokenizer = None
+
+def find_latest_checkpoint(model_dir):
+    """Find the latest checkpoint in the model directory"""
+    import os
+    if os.path.exists(model_dir):
+        checkpoints = [d for d in os.listdir(model_dir) if d.startswith('checkpoint-')]
+        if checkpoints:
+            latest_checkpoint = max(checkpoints, key=lambda x: int(x.split('-')[1]))
+            return os.path.join(model_dir, latest_checkpoint)
+    return None
 
 def load_models():
-    global pretrained_model, trained_model, tokenizer
+    """Load BERT and RoBERTa models"""
+    global bert_model, roberta_model, bert_tokenizer, roberta_tokenizer
     
-    if tokenizer is None:
-        tokenizer = AutoTokenizer.from_pretrained(PRETRAINED_MODEL)
+    # Load BERT tokenizer
+    if bert_tokenizer is None:
+        print("Loading BERT tokenizer...")
+        bert_tokenizer = AutoTokenizer.from_pretrained("bert-base-uncased")
+        print("BERT tokenizer loaded")
     
-    if pretrained_model is None:
-        print("Loading pre-trained model...")
-        pretrained_model = AutoModelForSequenceClassification.from_pretrained(
-            PRETRAINED_MODEL,
-            num_labels=2,
-            id2label={0: "ham", 1: "spam"},
-            label2id={"ham": 0, "spam": 1},
-        ).to(device)
-        pretrained_model.eval()
-        print("Pre-trained model loaded")
+    # Load RoBERTa tokenizer
+    if roberta_tokenizer is None:
+        print("Loading RoBERTa tokenizer...")
+        roberta_tokenizer = AutoTokenizer.from_pretrained("roberta-base")
+        print("RoBERTa tokenizer loaded")
     
-    if trained_model is None:
-        print("Loading fine-tuned model...")
+    # Load BERT model
+    if bert_model is None:
+        print("Loading fine-tuned BERT model...")
         try:
-            trained_model = AutoModelForSequenceClassification.from_pretrained(
-                TRAINED_MODEL_PATH
-            ).to(device)
-            trained_model.eval()
-            print("Fine-tuned model loaded")
+            bert_model = AutoModelForSequenceClassification.from_pretrained(BERT_MODEL_PATH)
+            bert_model.to(device)
+            bert_model.eval()
+            print("BERT model loaded")
         except Exception as e:
-            print(f"Failed to load fine-tuned model: {e}")
-            trained_model = pretrained_model
+            print(f"Failed to load BERT model: {e}")
+            print("Please run train-bert.py first to train the BERT model.")
+            bert_model = None
     
-    return tokenizer
+    # Load RoBERTa model
+    if roberta_model is None:
+        print("Loading fine-tuned RoBERTa model...")
+        try:
+            roberta_checkpoint = find_latest_checkpoint(ROBERTA_MODEL_PATH)
+            if roberta_checkpoint:
+                roberta_model = AutoModelForSequenceClassification.from_pretrained(roberta_checkpoint)
+                roberta_model.to(device)
+                roberta_model.eval()
+                print(f"RoBERTa model loaded from {roberta_checkpoint}")
+            else:
+                print("RoBERTa checkpoint not found. Please run train-roberta.py first.")
+                roberta_model = None
+        except Exception as e:
+            print(f"Failed to load RoBERTa model: {e}")
+            print("Please run train-roberta.py first to train the RoBERTa model.")
+            roberta_model = None
 
 def predict_spam(text, model_type):
+    """Predict spam using selected model(s)"""
     if not text or not text.strip():
         return "Please enter message content", {"HAM": 0.0, "SPAM": 0.0}
     
     try:
-        tokens = tokenizer(
-            text, 
-            return_tensors="pt", 
-            truncation=True, 
-            padding=True, 
-            max_length=128
-        ).to(device)
-        
-        if model_type == "Both Models":
-            if pretrained_model is None or trained_model is None:
-                return "Models not loaded, please wait...", {"HAM": 0.0, "SPAM": 0.0}
+        if model_type == "Compare BERT & RoBERTa":
+            # Compare both models
+            if bert_model is None or roberta_model is None:
+                missing = []
+                if bert_model is None:
+                    missing.append("BERT")
+                if roberta_model is None:
+                    missing.append("RoBERTa")
+                return f"Models not loaded: {', '.join(missing)}. Please train the models first.", {"HAM": 0.0, "SPAM": 0.0}
+            
+            # Tokenize with both tokenizers
+            bert_tokens = bert_tokenizer(
+                text, 
+                return_tensors="pt", 
+                truncation=True, 
+                padding=True, 
+                max_length=128
+            ).to(device)
+            
+            roberta_tokens = roberta_tokenizer(
+                text, 
+                return_tensors="pt", 
+                truncation=True, 
+                padding=True, 
+                max_length=128
+            ).to(device)
             
             with torch.no_grad():
-                pretrained_outputs = pretrained_model(**tokens)
-                trained_outputs = trained_model(**tokens)
+                bert_outputs = bert_model(**bert_tokens)
+                roberta_outputs = roberta_model(**roberta_tokens)
                 
-                pretrained_probs = torch.softmax(pretrained_outputs.logits, dim=1)[0]
-                trained_probs = torch.softmax(trained_outputs.logits, dim=1)[0]
+                bert_probs = torch.softmax(bert_outputs.logits, dim=1)[0]
+                roberta_probs = torch.softmax(roberta_outputs.logits, dim=1)[0]
                 
-                pretrained_ham = pretrained_probs[0].item()
-                pretrained_spam = pretrained_probs[1].item()
-                trained_ham = trained_probs[0].item()
-                trained_spam = trained_probs[1].item()
+                bert_ham = bert_probs[0].item()
+                bert_spam = bert_probs[1].item()
+                roberta_ham = roberta_probs[0].item()
+                roberta_spam = roberta_probs[1].item()
                 
-                pretrained_result = "SPAM" if pretrained_spam > 0.5 else "HAM"
-                trained_result = "SPAM" if trained_spam > 0.5 else "HAM"
+                bert_result = "SPAM" if bert_spam > 0.5 else "HAM"
+                roberta_result = "SPAM" if roberta_spam > 0.5 else "HAM"
                 
-                result = f"Pre-trained Model: {pretrained_result} (SPAM: {pretrained_spam*100:.2f}%)\n"
-                result += f"Fine-tuned Model: {trained_result} (SPAM: {trained_spam*100:.2f}%)"
+                result = f"BERT: {bert_result} (SPAM: {bert_spam*100:.2f}%)\n"
+                result += f"RoBERTa: {roberta_result} (SPAM: {roberta_spam*100:.2f}%)"
                 
-                if pretrained_result == trained_result:
-                    result += f"\n\nBoth models agree: {pretrained_result}"
+                if bert_result == roberta_result:
+                    result += f"\n\nBoth models agree: {bert_result}"
                 else:
-                    result += f"\n\nModels disagree: Pre-trained={pretrained_result}, Fine-tuned={trained_result}"
+                    result += f"\n\nModels disagree: BERT={bert_result}, RoBERTa={roberta_result}"
                 
                 prob_dict = {
-                    "Pre-trained Model": {
-                        "HAM": f"{pretrained_ham:.4f} ({pretrained_ham*100:.2f}%)",
-                        "SPAM": f"{pretrained_spam:.4f} ({pretrained_spam*100:.2f}%)"
+                    "BERT": {
+                        "HAM": f"{bert_ham:.4f} ({bert_ham*100:.2f}%)",
+                        "SPAM": f"{bert_spam:.4f} ({bert_spam*100:.2f}%)"
                     },
-                    "Fine-tuned Model": {
-                        "HAM": f"{trained_ham:.4f} ({trained_ham*100:.2f}%)",
-                        "SPAM": f"{trained_spam:.4f} ({trained_spam*100:.2f}%)"
+                    "RoBERTa": {
+                        "HAM": f"{roberta_ham:.4f} ({roberta_ham*100:.2f}%)",
+                        "SPAM": f"{roberta_spam:.4f} ({roberta_spam*100:.2f}%)"
                     }
                 }
                 
                 return result, prob_dict
         
         else:
-            if model_type == "Pre-trained BERT":
-                model = pretrained_model
-                model_name = "Pre-trained"
+            # Single model prediction
+            if model_type == "BERT":
+                model = bert_model
+                tokenizer = bert_tokenizer
+                model_name = "BERT"
+            elif model_type == "RoBERTa":
+                model = roberta_model
+                tokenizer = roberta_tokenizer
+                model_name = "RoBERTa"
             else:
-                model = trained_model
-                model_name = "Fine-tuned"
+                return "Invalid model selection", {"HAM": 0.0, "SPAM": 0.0}
             
             if model is None:
-                return "Model not loaded, please wait...", {"HAM": 0.0, "SPAM": 0.0}
+                return f"{model_name} model not loaded. Please train the model first.", {"HAM": 0.0, "SPAM": 0.0}
+            
+            if tokenizer is None:
+                return f"{model_name} tokenizer not loaded.", {"HAM": 0.0, "SPAM": 0.0}
+            
+            tokens = tokenizer(
+                text, 
+                return_tensors="pt", 
+                truncation=True, 
+                padding=True, 
+                max_length=128
+            ).to(device)
             
             with torch.no_grad():
                 outputs = model(**tokens)
@@ -144,18 +205,19 @@ def predict_spam(text, model_type):
     except Exception as e:
         return f"Prediction error: {str(e)}", {"HAM": 0.0, "SPAM": 0.0}
 
-tokenizer = load_models()
+# Load models
+load_models()
 
 with gr.Blocks(title="Spam Detection System") as demo:
     gr.Markdown(
         """
         # Spam Detection System
         
-        Detect spam messages using BERT models
+        Detect spam messages using BERT and RoBERTa models
         
-        - **Pre-trained Model**: bert-base-uncased (not fine-tuned for spam detection)
-        - **Fine-tuned Model**: BERT model fine-tuned on spam detection dataset
-        - **Both Models**: Compare predictions from both models simultaneously
+        - **BERT**: Fine-tuned BERT-base-uncased model
+        - **RoBERTa**: Fine-tuned RoBERTa-base model
+        - **Compare**: Compare predictions from both models simultaneously
         """
     )
     
@@ -169,10 +231,10 @@ with gr.Blocks(title="Spam Detection System") as demo:
             )
             
             model_selector = gr.Radio(
-                choices=["Pre-trained BERT", "Fine-tuned BERT", "Both Models"],
-                value="Fine-tuned BERT",
+                choices=["BERT", "RoBERTa", "Compare BERT & RoBERTa"],
+                value="BERT",
                 label="Select Model",
-                info="Choose BERT model(s) for prediction"
+                info="Choose model(s) for prediction"
             )
             
             predict_btn = gr.Button("Detect", variant="primary", size="lg")

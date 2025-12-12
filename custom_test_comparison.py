@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Custom Test Sample Comparison Script
-Test and compare pre-trained and fine-tuned BERT models using custom test samples
+Test and compare fine-tuned BERT and fine-tuned RoBERTa models using custom test samples
 """
 
 import os
@@ -18,27 +18,45 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Using device: {device}")
 
 # Model paths
-PRETRAINED_MODEL = "bert-base-uncased"
-TRAINED_MODEL_PATH = "./training_result/bert_spam_clsweights/checkpoint-837"
+TRAINED_BERT_PATH = "./training_result/bert_spam_clsweights/checkpoint-837"
+TRAINED_ROBERTA_PATH = "./training_result/roberta_spam_clsweights"
 
-# Load tokenizer
-tokenizer = AutoTokenizer.from_pretrained(PRETRAINED_MODEL)
+# Load tokenizers
+bert_tokenizer = AutoTokenizer.from_pretrained("bert-base-uncased")
+roberta_tokenizer = AutoTokenizer.from_pretrained("roberta-base")
 
 # Load models
-print("Loading pre-trained model...")
-pretrained_model = AutoModelForSequenceClassification.from_pretrained(
-    PRETRAINED_MODEL,
-    num_labels=2,
-    id2label={0: "ham", 1: "spam"},
-    label2id={"ham": 0, "spam": 1},
+print("Loading fine-tuned BERT model...")
+trained_bert = AutoModelForSequenceClassification.from_pretrained(
+    TRAINED_BERT_PATH
 ).to(device)
-pretrained_model.eval()
+trained_bert.eval()
 
-print("Loading fine-tuned model...")
-trained_model = AutoModelForSequenceClassification.from_pretrained(
-    TRAINED_MODEL_PATH
-).to(device)
-trained_model.eval()
+print("Loading fine-tuned RoBERTa model...")
+# Find the latest RoBERTa checkpoint
+if os.path.exists(TRAINED_ROBERTA_PATH):
+    checkpoints = [d for d in os.listdir(TRAINED_ROBERTA_PATH) if d.startswith('checkpoint-')]
+    if checkpoints:
+        latest_checkpoint = max(checkpoints, key=lambda x: int(x.split('-')[1]))
+        roberta_model_path = os.path.join(TRAINED_ROBERTA_PATH, latest_checkpoint)
+        print(f"Using RoBERTa checkpoint: {latest_checkpoint}")
+    else:
+        print("No RoBERTa checkpoints found. Please run train-roberta.py first.")
+        roberta_model_path = None
+else:
+    print("RoBERTa model directory not found. Please run train-roberta.py first.")
+    roberta_model_path = None
+
+if roberta_model_path:
+    trained_roberta = AutoModelForSequenceClassification.from_pretrained(
+        roberta_model_path
+    ).to(device)
+    trained_roberta.eval()
+    roberta_available = True
+else:
+    trained_roberta = None
+    roberta_available = False
+    print("Warning: RoBERTa model not available. Continuing with BERT models only.")
 
 # Custom test samples (with ground truth labels)
 custom_test_samples = [
@@ -59,8 +77,8 @@ custom_test_samples = [
     {"text": "Act now! Limited stock available!", "label": "spam"},
 ]
 
-def predict_with_model(model, text):
-    """Make prediction using the model"""
+def predict_with_model(model, tokenizer, text):
+    """Make prediction using the model and tokenizer"""
     tokens = tokenizer(
         text,
         return_tensors="pt",
@@ -85,30 +103,39 @@ for sample in custom_test_samples:
     text = sample["text"]
     true_label = sample["label"]
     
-    # Pre-trained model prediction
-    pretrained_pred, pretrained_spam_prob, pretrained_ham_prob = predict_with_model(
-        pretrained_model, text
+    # Fine-tuned BERT prediction
+    bert_trained_pred, bert_trained_spam_prob, bert_trained_ham_prob = predict_with_model(
+        trained_bert, bert_tokenizer, text
     )
     
-    # Fine-tuned model prediction
-    trained_pred, trained_spam_prob, trained_ham_prob = predict_with_model(
-        trained_model, text
-    )
+    # Fine-tuned RoBERTa prediction
+    if roberta_available:
+        roberta_pred, roberta_spam_prob, roberta_ham_prob = predict_with_model(
+            trained_roberta, roberta_tokenizer, text
+        )
+    else:
+        roberta_pred = "N/A"
+        roberta_spam_prob = 0.0
+        roberta_ham_prob = 0.0
     
     # Check if prediction is correct
-    pretrained_correct = "✓" if pretrained_pred == true_label else "✗"
-    trained_correct = "✓" if trained_pred == true_label else "✗"
+    bert_trained_correct = "✓" if bert_trained_pred == true_label else "✗"
+    roberta_correct = "✓" if roberta_available and roberta_pred == true_label else ("✗" if roberta_available else "N/A")
     
-    results.append({
+    result = {
         "Text": text[:50] + "..." if len(text) > 50 else text,
         "True Label": true_label.upper(),
-        "Pre-trained Prediction": pretrained_pred.upper(),
-        "Pre-trained SPAM Prob": f"{pretrained_spam_prob:.4f}",
-        "Pre-trained Correct": pretrained_correct,
-        "Fine-tuned Prediction": trained_pred.upper(),
-        "Fine-tuned SPAM Prob": f"{trained_spam_prob:.4f}",
-        "Fine-tuned Correct": trained_correct,
-    })
+        "Fine-tuned BERT": bert_trained_pred.upper(),
+        "Fine-tuned BERT Prob": f"{bert_trained_spam_prob:.4f}",
+        "Fine-tuned BERT Correct": bert_trained_correct,
+    }
+    
+    if roberta_available:
+        result["Fine-tuned RoBERTa"] = roberta_pred.upper()
+        result["Fine-tuned RoBERTa Prob"] = f"{roberta_spam_prob:.4f}"
+        result["Fine-tuned RoBERTa Correct"] = roberta_correct
+    
+    results.append(result)
 
 # Create DataFrame
 df_results = pd.DataFrame(results)
@@ -121,17 +148,18 @@ print(df_results.to_string(index=False))
 print("="*120)
 
 # Calculate accuracy
-pretrained_correct_count = sum(1 for r in results if r["Pre-trained Correct"] == "✓")
-trained_correct_count = sum(1 for r in results if r["Fine-tuned Correct"] == "✓")
+bert_trained_correct_count = sum(1 for r in results if r["Fine-tuned BERT Correct"] == "✓")
+roberta_correct_count = sum(1 for r in results if r.get("Fine-tuned RoBERTa Correct") == "✓") if roberta_available else 0
 total_samples = len(results)
 
-pretrained_accuracy = pretrained_correct_count / total_samples
-trained_accuracy = trained_correct_count / total_samples
+bert_trained_accuracy = bert_trained_correct_count / total_samples
+roberta_accuracy = roberta_correct_count / total_samples if roberta_available else 0
 
 print(f"\nAccuracy Statistics:")
-print(f"Pre-trained BERT: {pretrained_correct_count}/{total_samples} = {pretrained_accuracy:.2%}")
-print(f"Fine-tuned BERT: {trained_correct_count}/{total_samples} = {trained_accuracy:.2%}")
-print(f"Performance Improvement: {(trained_accuracy - pretrained_accuracy):.2%}")
+print(f"Fine-tuned BERT: {bert_trained_correct_count}/{total_samples} = {bert_trained_accuracy:.2%}")
+if roberta_available:
+    print(f"Fine-tuned RoBERTa: {roberta_correct_count}/{total_samples} = {roberta_accuracy:.2%}")
+    print(f"RoBERTa vs BERT: {(roberta_accuracy - bert_trained_accuracy):.2%}")
 
 # Save to CSV
 df_results.to_csv("custom_test_comparison.csv", index=False, encoding='utf-8-sig')
@@ -139,62 +167,77 @@ print(f"\nResults saved to: custom_test_comparison.csv")
 
 # Prepare data for confusion matrices
 true_labels = [0 if r["True Label"] == "HAM" else 1 for r in results]
-pretrained_preds = [0 if r["Pre-trained Prediction"] == "HAM" else 1 for r in results]
-trained_preds = [0 if r["Fine-tuned Prediction"] == "HAM" else 1 for r in results]
+bert_trained_preds = [0 if r["Fine-tuned BERT"] == "HAM" else 1 for r in results]
+roberta_preds = [0 if r.get("Fine-tuned RoBERTa") == "HAM" else 1 for r in results] if roberta_available else None
 
 # Create visualization charts
-fig, axes = plt.subplots(2, 2, figsize=(16, 12))
-fig.suptitle('Custom Test Sample Model Comparison Analysis', fontsize=16, fontweight='bold')
+if roberta_available:
+    fig, axes = plt.subplots(2, 2, figsize=(16, 12))
+    fig.suptitle('Custom Test Sample Model Comparison: Fine-tuned BERT vs Fine-tuned RoBERTa', 
+                 fontsize=16, fontweight='bold')
+else:
+    fig, axes = plt.subplots(1, 1, figsize=(8, 6))
+    fig.suptitle('Custom Test Sample: Fine-tuned BERT Only', 
+                 fontsize=16, fontweight='bold')
+    axes = [[axes]]
 
-# 1. Confusion Matrix for Pre-trained BERT
-ax1 = axes[0, 0]
-cm_pretrained = confusion_matrix(true_labels, pretrained_preds, labels=[0, 1])
-disp_pretrained = ConfusionMatrixDisplay(confusion_matrix=cm_pretrained, display_labels=["HAM", "SPAM"])
-disp_pretrained.plot(ax=ax1, values_format='d', cmap='Blues')
-ax1.set_title('Pre-trained BERT Confusion Matrix', fontsize=14, fontweight='bold')
+# 1. Confusion Matrix for Fine-tuned BERT
+ax1 = axes[0, 0] if roberta_available else axes[0][0]
+cm_bert_trained = confusion_matrix(true_labels, bert_trained_preds, labels=[0, 1])
+disp_bert_trained = ConfusionMatrixDisplay(confusion_matrix=cm_bert_trained, display_labels=["HAM", "SPAM"])
+disp_bert_trained.plot(ax=ax1, values_format='d', cmap='Blues')
+ax1.set_title('Fine-tuned BERT Confusion Matrix', fontsize=14, fontweight='bold')
 
-# 2. Confusion Matrix for Fine-tuned BERT
-ax2 = axes[0, 1]
-cm_trained = confusion_matrix(true_labels, trained_preds, labels=[0, 1])
-disp_trained = ConfusionMatrixDisplay(confusion_matrix=cm_trained, display_labels=["HAM", "SPAM"])
-disp_trained.plot(ax=ax2, values_format='d', cmap='Greens')
-ax2.set_title('Fine-tuned BERT Confusion Matrix', fontsize=14, fontweight='bold')
+# 2. Confusion Matrix for Fine-tuned RoBERTa (if available)
+if roberta_available:
+    ax2 = axes[0, 1]
+    cm_roberta = confusion_matrix(true_labels, roberta_preds, labels=[0, 1])
+    disp_roberta = ConfusionMatrixDisplay(confusion_matrix=cm_roberta, display_labels=["HAM", "SPAM"])
+    disp_roberta.plot(ax=ax2, values_format='d', cmap='Oranges')
+    ax2.set_title('Fine-tuned RoBERTa Confusion Matrix', fontsize=14, fontweight='bold')
 
 # 3. SPAM probability comparison for each sample
-ax3 = axes[1, 0]
-sample_indices = range(len(results))
-pretrained_probs = [float(r["Pre-trained SPAM Prob"]) for r in results]
-trained_probs = [float(r["Fine-tuned SPAM Prob"]) for r in results]
-true_labels_for_plot = [1 if r["True Label"] == "SPAM" else 0 for r in results]
+ax3 = axes[1, 0] if roberta_available else None
+if roberta_available:
+    sample_indices = range(len(results))
+    bert_trained_probs = [float(r["Fine-tuned BERT Prob"]) for r in results]
+    roberta_probs = [float(r.get("Fine-tuned RoBERTa Prob", 0)) for r in results]
+    true_labels_for_plot = [1 if r["True Label"] == "SPAM" else 0 for r in results]
+    
+    x = np.arange(len(sample_indices))
+    width = 0.35
+    ax3.bar(x - width/2, bert_trained_probs, width, label='Fine-tuned BERT', 
+            color='#4ECDC4', alpha=0.7, edgecolor='black')
+    ax3.bar(x + width/2, roberta_probs, width, label='Fine-tuned RoBERTa', 
+            color='#FFA500', alpha=0.7, edgecolor='black')
+    
+    ax3.scatter(x, true_labels_for_plot, color='gold', s=100, zorder=5, 
+               label='True Label', marker='*', edgecolors='black', linewidths=1)
+    ax3.set_xlabel('Test Sample Index', fontsize=12)
+    ax3.set_ylabel('SPAM Probability', fontsize=12)
+    ax3.set_title('SPAM Probability Prediction Comparison by Sample', fontsize=14, fontweight='bold')
+    ax3.set_xticks(x)
+    ax3.set_xticklabels([f'Sample {i+1}' for i in range(len(sample_indices))], rotation=45, ha='right')
+    ax3.legend(fontsize=10)
+    ax3.grid(axis='y', alpha=0.3, linestyle='--')
+    ax3.set_ylim([-0.1, 1.1])
 
-x = np.arange(len(sample_indices))
-width = 0.35
-ax3.bar(x - width/2, pretrained_probs, width, label='Pre-trained BERT', 
-        color='#FF6B6B', alpha=0.7, edgecolor='black')
-ax3.bar(x + width/2, trained_probs, width, label='Fine-tuned BERT', 
-        color='#4ECDC4', alpha=0.7, edgecolor='black')
-ax3.scatter(x, true_labels_for_plot, color='gold', s=100, zorder=5, 
-           label='True Label', marker='*', edgecolors='black', linewidths=1)
-ax3.set_xlabel('Test Sample Index', fontsize=12)
-ax3.set_ylabel('SPAM Probability', fontsize=12)
-ax3.set_title('SPAM Probability Prediction Comparison by Sample', fontsize=14, fontweight='bold')
-ax3.set_xticks(x)
-ax3.set_xticklabels([f'Sample {i+1}' for i in range(len(sample_indices))], rotation=45, ha='right')
-ax3.legend(fontsize=10)
-ax3.grid(axis='y', alpha=0.3, linestyle='--')
-ax3.set_ylim([-0.1, 1.1])
-
-# 4. Prediction agreement analysis
-ax4 = axes[1, 1]
-agree_count = sum(1 for r in results if r["Pre-trained Prediction"] == r["Fine-tuned Prediction"])
-disagree_count = total_samples - agree_count
-ax4.pie([agree_count, disagree_count], 
-        labels=[f'Agree ({agree_count})', f'Disagree ({disagree_count})'],
-        autopct='%1.1f%%',
-        startangle=90,
-        colors=['#95E1D3', '#F38181'],
-        textprops={'fontsize': 11, 'fontweight': 'bold'})
-ax4.set_title('Model Prediction Agreement', fontsize=14, fontweight='bold')
+# 4. Accuracy comparison bar chart
+if roberta_available:
+    ax4 = axes[1, 1]
+    models = ['Fine-tuned\nBERT', 'Fine-tuned\nRoBERTa']
+    accuracies = [bert_trained_accuracy * 100, roberta_accuracy * 100]
+    colors_bar = ['#4ECDC4', '#FFA500']
+    bars = ax4.bar(models, accuracies, color=colors_bar, alpha=0.7, edgecolor='black', linewidth=1.5)
+    for bar, acc in zip(bars, accuracies):
+        height = bar.get_height()
+        ax4.text(bar.get_x() + bar.get_width()/2., height,
+                f'{acc:.1f}%',
+                ha='center', va='bottom', fontsize=11, fontweight='bold')
+    ax4.set_ylabel('Accuracy (%)', fontsize=12, fontweight='bold')
+    ax4.set_title('Model Accuracy Comparison', fontsize=14, fontweight='bold')
+    ax4.set_ylim([0, 110])
+    ax4.grid(axis='y', alpha=0.3, linestyle='--')
 
 plt.tight_layout()
 plt.savefig('custom_test_comparison.png', dpi=300, bbox_inches='tight')
