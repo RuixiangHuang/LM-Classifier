@@ -1,0 +1,22 @@
+# Core ML and NLP libraries
+transformers>=4.40.0
+datasets>=2.18.0
+evaluate>=0.4.2
+torch>=2.0.0
+
+# Data processing
+pandas>=1.5.0
+numpy>=1.24.0
+
+# Machine learning utilities
+scikit-learn>=1.3.0
+
+# Visualization
+matplotlib>=3.7.0
+
+# UI Framework
+gradio>=4.0.0
+
+# Training acceleration
+accelerate>=0.26.0
+

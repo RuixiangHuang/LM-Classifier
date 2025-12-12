@@ -1,0 +1,105 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# Jupyter Notebook
+.ipynb_checkpoints
+*.ipynb
+
+# Model files and training results
+training_result/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.ckpt
+*.h5
+*.hdf5
+*.pkl
+*.pickle
+*.joblib
+
+# Generated images and visualizations
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.svg
+*.pdf
+!README*.png
+!docs/*.png
+
+# Generated data files
+*.csv
+!spam.csv
+*.json
+!package.json
+!package-lock.json
+*.xlsx
+*.xls
+*.parquet
+
+# Logs and temporary files
+*.log
+*.out
+*.err
+logs/
+*.tmp
+*.temp
+.cache/
+
+# Hugging Face cache
+.cache/
+.huggingface/
+transformers_cache/
+
+# OS files
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Project specific
+training_confusion_matrix.png
+custom_test_comparison.png
+custom_test_comparison.csv
+
